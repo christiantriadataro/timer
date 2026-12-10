@@ -1,6 +1,6 @@
-import {useEffect, useState, useSyncExternalStore} from "react";
+import {useEffect, useRef, useState, useSyncExternalStore} from "react";
 import {Link} from "react-router";
-import {sessionTracker} from "../db/sessionTracker.ts";
+import {eventLog, sessionTracker} from "../db/sessionTracker.ts";
 import {localFields} from "../db/sessions.ts";
 import {type DashboardData, periodRange, type Scale, shiftAnchor, type TagFilter} from "../db/stats.ts";
 import {PatternStats, StudyTimes, TagBreakdown} from "./Patterns.tsx";
@@ -44,20 +44,29 @@ function Dashboard() {
     const [tag, setTag] = useState<TagFilter>(undefined);
     const [refresh, setRefresh] = useState(0); // bumped after a restore to reload everything
     const storageError = useSyncExternalStore(sessionTracker.subscribe, sessionTracker.getError);
+    // The first load after opening the page fetches from the server; period and tag changes re-query the copy.
+    const fresh = useRef(true);
 
     useEffect(() => {
         let live = true;
-        sessionTracker.dashboard(scale, anchor, tag).then((d) => {
+        sessionTracker.dashboard(scale, anchor, tag, fresh.current).then((d) => {
             if (!live) return;
             setData(d ?? null);
             setLoaded(true);
         });
+        fresh.current = false;
         return () => { live = false; };
     }, [scale, anchor, tag, refresh]);
 
     const pickTag = (next: TagFilter) => {
+        eventLog.log("dashboard.tag", "dashboard", next === undefined ? {} : {tag: next});
         setTag(next);
         setSelected(null);
+    };
+
+    const pickCell = (bucket: Bucket) => {
+        eventLog.log("dashboard.cell", "dashboard", {from: bucket.from, to: bucket.to, hour: bucket.hour});
+        setSelected(bucket);
     };
 
     const range = periodRange(scale, anchor);
@@ -67,36 +76,47 @@ function Dashboard() {
         setAnchor(nextAnchor);
         setSelected(null);
     };
+    const step = (dir: 1 | -1) => {
+        eventLog.log("dashboard.step", "dashboard", {dir});
+        go(scale, shiftAnchor(scale, anchor, dir));
+    };
 
     const o = data?.outcomes;
     const label = periodLabel(scale, range.from, range.to, today);
     const inLabel = `${scale === "day" ? "on" : "in"} ${label}`;
     const minutes = new Map((data?.days ?? []).map((d) => [d.date, d.minutes]));
-    const grid = data && {anchor: data.anchor, today, minutes, selected, onSelect: setSelected};
+    const grid = data && {anchor: data.anchor, today, minutes, selected, onSelect: pickCell};
 
     return (
         <main className="dashboard">
             <header className="dashboard-header">
-                <Link to="/" className="dashboard-back">← Timer</Link>
+                <Link to="/" className="dashboard-back" onClick={() => eventLog.log("nav.timer", "dashboard")}>← Timer</Link>
                 <h1 className="dashboard-title">Focus stats</h1>
+                <button type="button" className="dashboard-logout" onClick={() => sessionTracker.logout()}>Log out</button>
             </header>
 
             <nav className="period-bar" aria-label="Period">
                 <div className="scale-toggle" role="group" aria-label="Scale">
                     {SCALES.map((s) => (
                         <button key={s.scale} type="button" className="scale-button" aria-pressed={scale === s.scale}
-                                onClick={() => go(s.scale, anchor > today ? today : anchor)}>
+                                onClick={() => {
+                                    eventLog.log("dashboard.scale", "dashboard", {scale: s.scale});
+                                    go(s.scale, anchor > today ? today : anchor);
+                                }}>
                             {s.label}
                         </button>
                     ))}
                 </div>
                 <div className="period-nav">
                     <button type="button" className="period-step" aria-label={`Previous ${scale}`}
-                            onClick={() => go(scale, shiftAnchor(scale, anchor, -1))}>‹</button>
+                            onClick={() => step(-1)}>‹</button>
                     <span className="period-label" aria-live="polite">{label}</span>
                     <button type="button" className="period-step" aria-label={`Next ${scale}`} disabled={range.to >= today}
-                            onClick={() => go(scale, shiftAnchor(scale, anchor, 1))}>›</button>
-                    <button type="button" className="period-today" disabled={hasToday} onClick={() => go(scale, today)}>Today</button>
+                            onClick={() => step(1)}>›</button>
+                    <button type="button" className="period-today" disabled={hasToday} onClick={() => {
+                        eventLog.log("dashboard.today", "dashboard");
+                        go(scale, today);
+                    }}>Today</button>
                 </div>
                 <label className="tag-filter">
                     <span className="tag-filter-label">Tag</span>
@@ -150,7 +170,7 @@ function Dashboard() {
                             {scale === "month" && <MonthGrid {...grid}/>}
                             {scale === "week" && <WeekGrid {...grid}/>}
                             {scale === "day" && data.hours && <DayGrid anchor={data.anchor} today={today} hours={data.hours}
-                                                                       selected={selected} onSelect={setSelected}/>}
+                                                                       selected={selected} onSelect={pickCell}/>}
                             <figcaption className="heatmap-legend">
                                 <span>Less</span>
                                 {BAND_LABELS.map((b, i) => <span key={b} className={`heatmap-swatch heatmap-band-${i}`} title={b} aria-label={b}/>)}
