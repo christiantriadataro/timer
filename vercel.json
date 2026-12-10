@@ -1,6 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {"tn-*": false}
+  },
   "rewrites": [
     {"source": "/api/(.*)", "destination": "/api"},
-    {"source": "/(.*)", "destination": "/index.html"}
+    {"source": "/((?!api/).*)", "destination": "/index.html"}
   ]
 }
