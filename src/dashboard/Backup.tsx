@@ -1,37 +1,16 @@
-import {useEffect, useRef, useState} from "react";
-import {sessionTracker} from "../db/sessionTracker.ts";
+import {useRef, useState} from "react";
+import {eventLog, sessionTracker} from "../db/sessionTracker.ts";
 import {localFields} from "../db/sessions.ts";
 
-type Persist = "unknown" | "unsupported" | "persisted" | "not-persisted" | "denied";
-const PERSIST_TEXT: Record<Persist, string> = {
-    unknown: "Checking browser storage…",
-    unsupported: "This browser can't promise to keep site data; export backups regularly.",
-    persisted: "The browser has agreed to keep this data, even when space runs low.",
-    "not-persisted": "The browser may clear this data when space runs low.",
-    denied: "The browser declined to keep this data permanently; export backups regularly.",
-};
-
-// Export / restore of the whole .sqlite file (spec Q11, TIMER-0010) and persistent-storage status.
+// Download the sessions as a .sqlite file, or add a .sqlite backup's sessions to the server
+// (closed ones only; sessions already there are skipped, so importing twice is harmless).
 function Backup({onRestored}: { onRestored: () => void }) {
-    const [persist, setPersist] = useState<Persist>("unknown");
     const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
     const [busy, setBusy] = useState(false);
     const fileInput = useRef<HTMLInputElement>(null);
 
-    useEffect(() => {
-        if (!navigator.storage?.persisted) { setPersist("unsupported"); return; }
-        navigator.storage.persisted().then((p) => setPersist(p ? "persisted" : "not-persisted"), () => setPersist("unsupported"));
-    }, []);
-
-    const requestPersist = async () => {
-        try {
-            setPersist((await navigator.storage.persist()) ? "persisted" : "denied");
-        } catch {
-            setPersist("unsupported");
-        }
-    };
-
     const exportDb = async () => {
+        eventLog.log("dashboard.export", "dashboard", {kind: "sqlite"});
         setBusy(true);
         setMessage(null);
         try {
@@ -50,18 +29,16 @@ function Backup({onRestored}: { onRestored: () => void }) {
         }
     };
 
-    const restore = async (file: File) => {
-        const ok = window.confirm(
-            `Replace ALL your current stats with "${file.name}"?\n\nThis can't be undone. Export a backup first if you might want today's data back.`);
-        if (!ok) return;
+    const importFile = async (file: File) => {
+        eventLog.log("dashboard.import", "dashboard");
         setBusy(true);
         setMessage(null);
         try {
-            const {sessions} = await sessionTracker.importDb(new Uint8Array(await file.arrayBuffer()));
-            setMessage({kind: "ok", text: `Restored ${sessions} session${sessions === 1 ? "" : "s"} from ${file.name}.`});
+            const {imported, skipped} = await sessionTracker.importDb(new Uint8Array(await file.arrayBuffer()));
+            setMessage({kind: "ok", text: `Imported ${imported} session${imported === 1 ? "" : "s"} from ${file.name}; ${skipped} already saved.`});
             onRestored();
         } catch (e) {
-            setMessage({kind: "error", text: e instanceof Error ? e.message : String(e)});
+            setMessage({kind: "error", text: `Import failed: ${e instanceof Error ? e.message : String(e)}`});
         } finally {
             setBusy(false);
         }
@@ -71,20 +48,20 @@ function Backup({onRestored}: { onRestored: () => void }) {
         <div className="backup">
             <div className="backup-actions">
                 <button type="button" className="backup-button" onClick={exportDb} disabled={busy}>Download backup (.sqlite)</button>
-                <button type="button" className="backup-button backup-button--restore" onClick={() => fileInput.current?.click()} disabled={busy}>
-                    Restore from backup…
+                <button type="button" className="backup-button" onClick={() => fileInput.current?.click()} disabled={busy}>
+                    Import a .sqlite backup…
                 </button>
                 <input
                     ref={fileInput}
                     type="file"
                     accept=".sqlite,.sqlite3,.db,application/vnd.sqlite3,application/x-sqlite3"
                     className="sr-only"
-                    aria-label="Choose a backup file to restore"
+                    aria-label="Choose a backup file to import"
                     data-testid="restore-input"
                     onChange={(e) => {
                         const f = e.target.files?.[0];
                         e.target.value = ""; // allow choosing the same file again
-                        if (f) restore(f);
+                        if (f) importFile(f);
                     }}
                 />
             </div>
@@ -93,12 +70,6 @@ function Backup({onRestored}: { onRestored: () => void }) {
                     {message.text}
                 </p>
             )}
-            <p className={`backup-persist backup-persist--${persist}`} data-persist={persist}>
-                {PERSIST_TEXT[persist]}
-                {(persist === "not-persisted") && (
-                    <button type="button" className="backup-persist-button" onClick={requestPersist}>Ask the browser to keep it</button>
-                )}
-            </p>
         </div>
     );
 }

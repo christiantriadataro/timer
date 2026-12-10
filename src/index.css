@@ -2,6 +2,7 @@
 @import "tailwindcss";
 @import "./header/header.style.css";
 @import "./dashboard/dashboard.style.css";
+@import "./auth/login.style.css";
 
 @layer components {
     .app-container {
