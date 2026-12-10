@@ -1,5 +1,5 @@
 import {useState} from "react";
-import {sessionTracker} from "../db/sessionTracker.ts";
+import {eventLog, sessionTracker} from "../db/sessionTracker.ts";
 import {SESSION_CSV_COLUMNS, toCsv} from "../db/csv.ts";
 import {localFields} from "../db/sessions.ts";
 import type {SessionSummary} from "../db/stats.ts";
@@ -37,10 +37,14 @@ function SessionLog({sessions}: { sessions: SessionSummary[] }) {
         if (sort.key === "tag" && (a.tag === null) !== (b.tag === null)) return c;
         return c * sort.dir;
     });
-    const toggle = (key: SortKey) =>
-        setSort((s) => (s.key === key ? {key, dir: s.dir === 1 ? -1 : 1} : {key, dir: key === "started_at" ? -1 : 1}));
+    const toggle = (key: SortKey) => {
+        const dir: 1 | -1 = sort.key === key ? (sort.dir === 1 ? -1 : 1) : key === "started_at" ? -1 : 1;
+        eventLog.log("dashboard.sort", "dashboard", {key, dir});
+        setSort({key, dir});
+    };
 
     const exportCsv = async () => {
+        eventLog.log("dashboard.export", "dashboard", {kind: "csv"});
         setExporting(true);
         setExportError(null);
         const all = await sessionTracker.allSessions();

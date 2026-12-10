@@ -2,7 +2,7 @@ import useTime from "../time/useTime.ts";
 import useTimer from "../timer/useTimer.ts";
 import {useState, useSyncExternalStore} from "react";
 import {useNavigate} from "react-router";
-import {sessionTracker} from "../db/sessionTracker.ts";
+import {eventLog, sessionTracker} from "../db/sessionTracker.ts";
 import {type SessionKind, TAG_MAX_LENGTH} from "../db/sessions.ts";
 import {TIMER_TYPE_ENUM} from "../timer/time.types.ts";
 import {chooseStopwatch} from "../stopwatch/menu.ts";
@@ -34,6 +34,7 @@ function OpenToolTip({item, isOpen, tag, setTag}: { item: IListItem[], isOpen: b
                 value={tag}
                 maxLength={TAG_MAX_LENGTH}
                 onChange={(e) => setTag(e.target.value)}
+                onBlur={(e) => { if (e.target.value.trim()) eventLog.log("timer.tag", "timer", {tag: e.target.value.trim()}) }}
                 className="tag-input"
             />
             {item.map((item: IListItem, index: number) => (
@@ -91,6 +92,7 @@ function Header() {
 
     // Picking a preset mid-session ends that session as stopped (spec Q2).
     const choosePreset = (seconds: number, presetKind: SessionKind) => () => {
+        eventLog.log("timer.preset", "timer", {seconds, kind: presetKind})
         sessionTracker.stop()
         setMode("timer")
         setKind(presetKind)
@@ -110,18 +112,31 @@ function Header() {
     }
 
     const handleStop = () => {
+        if (mode === "stopwatch") eventLog.log("stopwatch.stop", "timer", undefined, sessionTracker.sessionId())
+        else eventLog.log("timer.stop", "timer")
         sessionTracker.stop()
         setTimer(TIMER_TYPE_ENUM.STOP)
     }
 
-    const handleHistory = () => navigate("/dashboard")
+    const handleHistory = () => {
+        eventLog.log("nav.dashboard", "timer")
+        navigate("/dashboard")
+    }
 
     const handlePlay = () => {
         if (timer === TIMER_TYPE_ENUM.PAUSE) {
-            if (mode === "stopwatch") sessionTracker.play("focus", null, tag, "stopwatch")
-            else sessionTracker.play(kind, time, tag)
+            if (mode === "stopwatch") {
+                const open = sessionTracker.hasOpenSession()
+                eventLog.log(open ? "stopwatch.resume" : "stopwatch.start", "timer", undefined, open ? sessionTracker.sessionId() : null)
+                sessionTracker.play("focus", null, tag, "stopwatch")
+            } else {
+                eventLog.log(sessionTracker.hasOpenSession() ? "timer.resume" : "timer.play", "timer")
+                sessionTracker.play(kind, time, tag)
+            }
             setTimer(TIMER_TYPE_ENUM.PLAY)
         } else if (timer === TIMER_TYPE_ENUM.PLAY) {
+            if (mode === "stopwatch") eventLog.log("stopwatch.pause", "timer", undefined, sessionTracker.sessionId())
+            else eventLog.log("timer.pause", "timer")
             sessionTracker.pause()
             setTimer(TIMER_TYPE_ENUM.PAUSE)
         }

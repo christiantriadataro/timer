@@ -1,124 +1,184 @@
-// Main-thread side of the session database: forwards timer events to the worker, one at a time
-// and in order, and exposes the last storage error so the UI can say stats aren't being saved.
-import type {AdminOps, DbOps, DbRequest} from "./worker.ts";
-import {type ActiveSession, localFields, type SessionKind, type SessionMode} from "./sessions.ts";
-import type {Scale, TagFilter} from "./stats.ts";
+// Main-thread side of the session store: the timer talks to the API (epic timer-neon § 5.3) through
+// one ordered queue, the dashboard queries an in-memory copy of the server's rows, and the UI
+// subscribes to the last error (the "Stats not saving" banner) and to the login state.
+import {ApiError, createApiClient, type ImportResult, type SessionMode} from "../api/client.ts";
+import {createTracker} from "../api/tracker.ts";
+import {createEventLogger} from "../api/events.ts";
+import {exportMemoryDb, loadMemoryDb, type MemoryDb, readBackupRows} from "../api/memory-db.ts";
+import {migrateLocal} from "../api/migrate-local.ts";
+import {localFields, type SessionKind, type SessionRow} from "./sessions.ts";
+import {allSessions, dashboard, type Scale, sessionsIn, type TagFilter} from "./stats.ts";
 
-const worker = new Worker(new URL("./worker.ts", import.meta.url), {type: "module"});
-const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
-let nextId = 1;
+export const api = createApiClient();
 
-worker.onmessage = ({data}: MessageEvent<{ id: number; result?: unknown; error?: string }>) => {
-    const p = pending.get(data.id);
-    pending.delete(data.id);
-    if (data.error !== undefined) p?.reject(new Error(data.error));
-    else p?.resolve(data.result);
-};
-worker.onerror = (e) => setError(e.message || "database worker failed to load");
+export const eventLog = createEventLogger({
+    send: (batch) => api.sendEvents(batch),
+    beacon: (batch) => navigator.sendBeacon("/api/events", new Blob([JSON.stringify({events: batch})], {type: "application/json"})),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (t) => clearTimeout(t as number),
+    now: () => Date.now(),
+    warn: (m) => console.warn(m),
+});
+addEventListener("pagehide", () => eventLog.onPageHide());
 
-function call<K extends keyof DbOps>(op: K, ...args: Extract<DbRequest, { op: K }>["args"]) {
-    const id = nextId++;
-    return new Promise<ReturnType<DbOps[K]>>((resolve, reject) => {
-        pending.set(id, {resolve: resolve as (v: unknown) => void, reject});
-        worker.postMessage({id, op, args});
-    });
-}
-
-function callAdmin<K extends keyof AdminOps>(op: K, args: Extract<DbRequest, { op: K }>["args"], transfer: Transferable[] = []) {
-    const id = nextId++;
-    return new Promise<Awaited<ReturnType<AdminOps[K]>>>((resolve, reject) => {
-        pending.set(id, {resolve: resolve as (v: unknown) => void, reject});
-        worker.postMessage({id, admin: true, op, args}, transfer);
-    });
-}
-
+export type AuthState = "checking" | "in" | "out";
+let auth: AuthState = "checking";
 let error: string | null = null;
 const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
+
 function setError(message: string | null) {
     error = message;
     if (message) console.error("[timer stats]", message);
-    listeners.forEach((l) => l());
+    notify();
 }
 
-let activeId: number | null = null;
-let queue: Promise<unknown> = Promise.resolve();
-// Serialize so a quick play→pause can't reach the db before the start has returned an id.
-function enqueue<T>(task: () => Promise<T>): Promise<T | undefined> {
-    const run = queue.then(task).then(
-        (v) => { if (error) setError(null); return v; },
-        (e: Error) => { setError(e.message); return undefined; },
-    );
-    queue = run;
-    return run;
+function setAuth(next: AuthState) {
+    auth = next;
+    notify();
 }
 
-// Same ordering, but the caller gets the error (backup UI shows it inline, not as the global banner).
-function serial<T>(task: () => Promise<T>): Promise<T> {
-    const run = queue.then(task);
-    queue = run.catch(() => undefined);
-    return run;
+const tracker = createTracker(api, {
+    onError: setError,
+    onUnauthenticated: () => setAuth("out"),
+    onSuccess: () => { if (error) setError(null); },
+});
+
+const IMPORT_LIMIT = 5000; // rows per POST /api/import
+async function importAll(rows: object[]): Promise<ImportResult> {
+    const total = {imported: 0, skipped: 0};
+    for (let i = 0; i < rows.length; i += IMPORT_LIMIT) {
+        const r = await api.importSessions(rows.slice(i, i + IMPORT_LIMIT));
+        total.imported += r.imported;
+        total.skipped += r.skipped;
+    }
+    return total;
+}
+
+// The pre-Neon OPFS database, read once in a worker; null when this browser never had one.
+function readLocalRows(): Promise<SessionRow[] | null> {
+    if (!navigator.storage?.getDirectory) return Promise.resolve(null);
+    return new Promise((resolve, reject) => {
+        const worker = new Worker(new URL("./worker.ts", import.meta.url), {type: "module"});
+        worker.onmessage = ({data}: MessageEvent<{ rows?: SessionRow[] | null; error?: string }>) => {
+            worker.terminate();
+            if (data.error !== undefined) reject(new Error(data.error));
+            else resolve(data.rows ?? null);
+        };
+        worker.onerror = (e) => {
+            worker.terminate();
+            reject(new Error(e.message || "the old-database reader failed to load"));
+        };
+    });
+}
+
+const MIGRATED_KEY = "timer.migratedLocal";
+// Logged in: move the old local sessions to the server once (epic Q1), then show the app.
+async function enter() {
+    try {
+        const result = await migrateLocal({
+            readLocalRows,
+            importSessions: importAll,
+            flag: {get: () => localStorage.getItem(MIGRATED_KEY) !== null, set: () => localStorage.setItem(MIGRATED_KEY, new Date().toISOString())},
+        });
+        if (result) console.info(`[timer] local sessions moved to the server: ${result.imported} imported, ${result.skipped} already there`);
+    } catch (e) {
+        // Not marked done, so the next load tries again (e.g. an old tab still holds the database).
+        console.error("[timer] local sessions not moved yet; retrying on the next load:", e);
+    }
+    setAuth("in");
+}
+
+let checking: Promise<void> | null = null;
+let open = false; // a session is open, as far as the calls made so far go (play vs resume)
+let memDb: MemoryDb | null = null;
+
+// The dashboard's in-memory copy; reloaded from the API when `fresh` or not loaded yet.
+// Only called inside the tracker queue, so a reload never closes a db another query is using.
+async function currentDb(fresh = false) {
+    if (fresh || !memDb) {
+        const next = await loadMemoryDb(await api.list());
+        memDb?.close();
+        memDb = next;
+    }
+    return memDb;
 }
 
 export const sessionTracker = {
     // plannedSeconds is null for the stopwatch (mode 'stopwatch').
     play(kind: SessionKind, plannedSeconds: number | null, tag: string, mode: SessionMode = "timer") {
-        const now = Date.now();
-        return enqueue(async () => {
-            if (activeId === null) activeId = await call("start", {kind, mode, plannedSeconds, tag, now});
-            else await call("resume", activeId, now);
-        });
+        open = true;
+        return tracker.play(kind, plannedSeconds, tag, mode);
     },
-    pause() {
-        const now = Date.now();
-        return enqueue(async () => { if (activeId !== null) await call("pause", activeId, now); });
-    },
+    pause: () => tracker.pause(),
     stop() {
-        const now = Date.now();
-        return enqueue(async () => {
-            if (activeId !== null) await call("end", activeId, "stopped", now);
-            activeId = null;
-        });
+        open = false;
+        return tracker.stop();
     },
     finish(endedAt: number) {
-        return enqueue(async () => {
-            if (activeId !== null) await call("end", activeId, "finished", endedAt);
-            activeId = null;
-        });
+        open = false;
+        return tracker.finish(endedAt);
     },
-    restore() {
-        const now = Date.now();
-        return enqueue(async (): Promise<ActiveSession | null> => {
-            const s = await call("reconcile", now);
-            activeId = s?.id ?? null;
-            return s;
-        });
+    async restore() {
+        const s = await tracker.restore();
+        open = Boolean(s);
+        return s;
     },
-    // Queued behind pending writes, so the dashboard always includes the latest event.
-    dashboard(scale: Scale, anchor: string, tag: TagFilter) {
-        return enqueue(() => call("dashboard", localFields(Date.now()).local_date, scale, anchor, tag));
+    hasOpenSession: () => open,
+    sessionId: () => tracker.activeId(),
+    dashboard(scale: Scale, anchor: string, tag: TagFilter, fresh = false) {
+        return tracker.run(async () => dashboard(await currentDb(fresh), localFields(Date.now()).local_date, scale, anchor, tag));
     },
     sessions(from: string, to: string, hour: number | null, tag: TagFilter) {
-        return enqueue(() => call("sessionsIn", from, to, hour, tag));
+        return tracker.run(async () => sessionsIn(await currentDb(), from, to, hour, tag));
     },
     allSessions() {
-        return enqueue(() => call("allSessions"));
+        return tracker.run(async () => allSessions(await currentDb()));
     },
+    // The backup UI shows these errors inline, so they are thrown rather than sent to the banner.
     exportDb() {
-        return serial(() => callAdmin("exportDb", []));
+        return tracker.serial(async () => exportMemoryDb(await currentDb()));
     },
-    // Refused while a session is open: the restored file may not contain it, and the
-    // countdown would keep writing to a row that no longer exists.
+    // Adds a .sqlite backup's closed sessions to the server; ones already there are skipped.
     importDb(bytes: Uint8Array) {
-        return serial(async () => {
-            if (activeId !== null) throw new Error("Stop or finish the current session before restoring a backup.");
-            const result = await callAdmin("importDb", [bytes], [bytes.buffer]);
-            if (error) setError(null);
+        return tracker.serial(async () => {
+            const rows = (await readBackupRows(bytes)).filter((r) => r.status === "finished" || r.status === "stopped");
+            const result = await importAll(rows);
+            memDb?.close();
+            memDb = null;
             return result;
         });
+    },
+    checkAuth() {
+        return (checking ??= api.me().then(enter, (e: unknown) => {
+            if (e instanceof ApiError && e.kind === "unauthenticated") return setAuth("out");
+            // Server unreachable: show the app; its calls will raise the banner.
+            setError(e instanceof Error ? e.message : String(e));
+            setAuth("in");
+        }));
+    },
+    // Throws (wrong passphrase, server down) so the login form can say why.
+    async login(passphrase: string) {
+        await api.login(passphrase);
+        eventLog.log("auth.login", "timer");
+        await enter();
+    },
+    async logout() {
+        eventLog.log("auth.logout", "dashboard");
+        await eventLog.flush(); // after logout the API refuses events
+        try {
+            await api.logout();
+            memDb?.close();
+            memDb = null;
+            setAuth("out");
+        } catch (e) {
+            setError(e instanceof Error ? e.message : String(e));
+        }
     },
     subscribe(listener: () => void) {
         listeners.add(listener);
         return () => { listeners.delete(listener); };
     },
     getError: () => error,
+    getAuth: () => auth,
 };
