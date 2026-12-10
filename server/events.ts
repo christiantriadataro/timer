@@ -49,11 +49,13 @@ export function parseEvents(body: Obj): Event[] {
     return list.map(parseEvent);
 }
 
-// One INSERT, so the batch is stored whole or not at all.
+// One INSERT, so the batch is stored whole or not at all. A sessionId matching no session is stored as NULL.
 export async function insertEvents(pool: pg.Pool, events: Event[]): Promise<number> {
     const {rowCount} = await pool.query(
         `INSERT INTO events (at, name, page, session_id, payload)
-         SELECT * FROM unnest($1::bigint[], $2::text[], $3::text[], $4::bigint[], $5::jsonb[])`,
+         SELECT e.at, e.name, e.page, s.id, e.payload
+         FROM unnest($1::bigint[], $2::text[], $3::text[], $4::bigint[], $5::jsonb[]) AS e(at, name, page, session_id, payload)
+         LEFT JOIN sessions s ON s.id = e.session_id`,
         [events.map((e) => e.at), events.map((e) => e.name), events.map((e) => e.page), events.map((e) => e.sessionId), events.map((e) => e.payload)],
     );
     return rowCount ?? 0;

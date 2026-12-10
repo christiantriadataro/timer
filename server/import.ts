@@ -37,7 +37,8 @@ export function parseImport(body: Obj) {
 }
 
 // One statement with the rows as a single JSON parameter (5000 rows would overflow pg's bind-parameter
-// limit as separate values); ON CONFLICT DO NOTHING also skips duplicates within the batch.
+// limit as separate values). ON CONFLICT DO NOTHING with no target skips a row clashing on import_key or on
+// the natural key (migration 002), so rows first created through the API are skipped too, as are in-batch duplicates.
 export async function importSessions(pool: pg.Pool, rows: ReturnType<typeof parseImport>) {
     const {rowCount} = await pool.query(
         `INSERT INTO sessions (kind, mode, planned_seconds, tag, started_at, ended_at, status, focused_ms, pause_count,
@@ -47,7 +48,7 @@ export async function importSessions(pool: pg.Pool, rows: ReturnType<typeof pars
          FROM jsonb_to_recordset($1::jsonb) AS r(kind text, mode text, planned_seconds int, tag text, started_at bigint,
               ended_at bigint, status text, focused_ms bigint, pause_count int, paused_ms bigint, local_date date,
               local_hour smallint, local_weekday smallint, import_key text)
-         ON CONFLICT (import_key) DO NOTHING`,
+         ON CONFLICT DO NOTHING`,
         [JSON.stringify(rows)],
     );
     const imported = rowCount ?? 0;
