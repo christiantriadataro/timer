@@ -22,6 +22,7 @@ interface IButtonItem {
 interface IListItem {
     handler: () => void,
     label: string;
+    className?: string;
 }
 
 function OpenToolTip({item, isOpen, tag, setTag}: { item: IListItem[], isOpen: boolean, tag: string, setTag: (tag: string) => void }) {
@@ -38,7 +39,7 @@ function OpenToolTip({item, isOpen, tag, setTag}: { item: IListItem[], isOpen: b
                 className="tag-input"
             />
             {item.map((item: IListItem, index: number) => (
-                <ListItem key={index} handler={item.handler} label={item.label}/>
+                <ListItem key={index} {...item}/>
             ))}
         </div>
     )
@@ -70,11 +71,11 @@ function ButtonIcon({icon, handler, label}: IButtonItem) {
     )
 }
 
-function ListItem({handler, label}: IListItem) {
+function ListItem({handler, label, className = ""}: IListItem) {
     return (
         <div
             onClick={handler}
-            className="List-item">{label}
+            className={`List-item ${className}`}>{label}
         </div>
     )
 }
@@ -157,7 +158,8 @@ function Header() {
         },
         {
             handler: handleStopwatch,
-            label: "Stopwatch"
+            label: "Stopwatch",
+            className: "List-item--stopwatch"
         },
     ]
 

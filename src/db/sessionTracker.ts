@@ -91,6 +91,7 @@ async function enter() {
 
 let checking: Promise<void> | null = null;
 let open = false; // a session is open, as far as the calls made so far go (play vs resume)
+let acted = false; // the user started/stopped something since load
 let memDb: MemoryDb | null = null;
 
 // The dashboard's in-memory copy; reloaded from the API when `fresh` or not loaded yet.
@@ -107,20 +108,26 @@ async function currentDb(fresh = false) {
 export const sessionTracker = {
     // plannedSeconds is null for the stopwatch (mode 'stopwatch').
     play(kind: SessionKind, plannedSeconds: number | null, tag: string, mode: SessionMode = "timer") {
+        acted = true;
         open = true;
         return tracker.play(kind, plannedSeconds, tag, mode);
     },
     pause: () => tracker.pause(),
     stop() {
+        acted = true;
         open = false;
         return tracker.stop();
     },
     finish(endedAt: number) {
+        acted = true;
         open = false;
         return tracker.finish(endedAt);
     },
+    // The mount-time restore can answer after the user has already pressed play (a slow first
+    // request); its stale result must not overwrite what the user did since.
     async restore() {
         const s = await tracker.restore();
+        if (acted) return null;
         open = Boolean(s);
         return s;
     },

@@ -46,7 +46,9 @@ export interface ImportResult {
 }
 
 export function createApiClient({fetch: f = (input, init) => fetch(input, init), base = ""}: { fetch?: typeof fetch; base?: string } = {}) {
-    async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    // keepalive lets a stop/pause sent just before a reload or tab close still reach the server
+    // (browsers cap keepalive bodies at ~64 KB, so only small lifecycle calls use it).
+    async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
         let res: Response;
         try {
             res = await f(base + path, {
@@ -54,6 +56,7 @@ export function createApiClient({fetch: f = (input, init) => fetch(input, init),
                 credentials: "same-origin",
                 headers: body === undefined ? undefined : {"content-type": "application/json"},
                 body: body === undefined ? undefined : JSON.stringify(body),
+                ...(keepalive ? {keepalive: true} : {}),
             });
         } catch (e) {
             throw new ApiError(`can't reach the server (${e instanceof Error ? e.message : String(e)})`, 0, "network");
@@ -69,7 +72,7 @@ export function createApiClient({fetch: f = (input, init) => fetch(input, init),
     }
 
     const lifecycle = (step: "pause" | "resume" | "finish" | "stop") => async (id: number, now: number) =>
-        (await request<{ session: ApiRow }>("POST", `/api/sessions/${id}/${step}`, {now})).session;
+        (await request<{ session: ApiRow }>("POST", `/api/sessions/${id}/${step}`, {now}, true)).session;
 
     return {
         login: (passphrase: string) => request<null>("POST", "/api/login", {passphrase}),
@@ -79,7 +82,7 @@ export function createApiClient({fetch: f = (input, init) => fetch(input, init),
             const query = range ? `?from=${range.from}&to=${range.to}` : "";
             return (await request<{ sessions: ApiRow[] }>("GET", `/api/sessions${query}`)).sessions;
         },
-        start: async (input: StartInput) => (await request<{ session: ApiRow }>("POST", "/api/sessions", input)).session,
+        start: async (input: StartInput) => (await request<{ session: ApiRow }>("POST", "/api/sessions", input, true)).session,
         pause: lifecycle("pause"),
         resume: lifecycle("resume"),
         finish: lifecycle("finish"),
