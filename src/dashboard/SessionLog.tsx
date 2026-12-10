@@ -3,7 +3,7 @@ import {eventLog, sessionTracker} from "../db/sessionTracker.ts";
 import {SESSION_CSV_COLUMNS, toCsv} from "../db/csv.ts";
 import {localFields} from "../db/sessions.ts";
 import type {SessionSummary} from "../db/stats.ts";
-import {clock, formatDate} from "./format.ts";
+import {clock, formatDate, kindLabel, minutesLabel} from "./format.ts";
 
 type SortKey = "started_at" | "kind" | "tag" | "status" | "focused_ms" | "pause_count";
 const COLUMNS: { key: SortKey; label: string }[] = [
@@ -103,10 +103,10 @@ function SessionLog({sessions}: { sessions: SessionSummary[] }) {
                                         <span className="session-log-date">{formatDate(dateOf(s.started_at), {month: "short", day: "numeric", year: "numeric"})}</span>
                                         <span className="session-log-time">{clock(s.started_at)}{s.ended_at !== null && `–${clock(s.ended_at)}`}</span>
                                     </td>
-                                    <td>{s.kind === "focus" ? "Focus" : "Break"}</td>
+                                    <td>{kindLabel(s)}</td>
                                     <td className={s.tag === null ? "session-log-untagged" : ""}>{s.tag ?? "untagged"}</td>
                                     <td className={`session-log-status session-log-status--${s.status}`}>{STATUS_LABEL[s.status] ?? s.status}</td>
-                                    <td className="session-log-num">{Math.round(s.focused_ms / 60000)} / {Math.round(s.planned_seconds / 60)} min</td>
+                                    <td className="session-log-num">{minutesLabel(s)}</td>
                                     <td className="session-log-num">
                                         {s.pause_count === 0 ? "—" : `${s.pause_count} · ${Math.round(s.paused_ms / 60000)} min`}
                                     </td>

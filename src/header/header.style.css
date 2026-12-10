@@ -3,8 +3,18 @@
         @apply py-2 px-4 cursor-pointer hover:brightness-150 bg-[#29292E] rounded-t-lg
     }
 
+    /* A peer of the presets, set apart by a hairline. The hint is CSS-only, so the item text stays "Stopwatch". */
+    .List-item--stopwatch {
+        @apply flex items-baseline justify-between rounded-t-none rounded-b-lg border-t border-[#3A3A41];
+    }
+
+    .List-item--stopwatch::after {
+        content: "counts up";
+        @apply text-sm text-[#7C7C8A];
+    }
+
     .open-tool-tip {
-        @apply top-20 right-32 bg-[#29292E] text-[#E1E1E6] rounded-lg w-60 text-xl
+        @apply z-20 top-20 right-32 bg-[#29292E] text-[#E1E1E6] rounded-lg w-60 text-xl
     }
 
     .tag-input {
@@ -23,6 +33,7 @@
         @apply flex flex-row gap-5 justify-between;
     }
     .header-container {
-        @apply relative h-[48px] pt-10 px-10 flex flex-row justify-between items-center;
+        /* z-30: the flip digits (position: relative for the hour marker) overflow upwards and would otherwise cover the header's buttons and menu. */
+        @apply relative z-30 h-[48px] pt-10 px-10 flex flex-row justify-between items-center;
     }
 }

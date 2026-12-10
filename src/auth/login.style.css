@@ -1,10 +1,11 @@
 @layer components {
     .login { @apply flex h-full w-full items-center justify-center bg-[#121214] px-4 text-[#E1E1E6]; }
-    .login-form { @apply flex w-full max-w-xs flex-col gap-3; }
-    .login-title { @apply mb-4 text-2xl; }
-    .login-label { @apply text-sm text-[#A8A8B3]; }
-    .login-input { @apply h-11 rounded-lg bg-[#202024] px-4 text-base text-[#E1E1E6] outline-none focus:ring-2 focus:ring-[#E1E1E6]/40; }
-    .login-button { @apply h-11 cursor-pointer rounded-lg bg-[#29292E] text-sm text-[#E1E1E6] hover:brightness-125 disabled:cursor-default disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white; }
-    .login-error { @apply text-sm text-[#F75A68]; }
+    .login-form { @apply flex w-full max-w-sm flex-col; }
+    .login-title { @apply text-5xl leading-none sm:text-6xl; }
+    .login-note { @apply mt-3 mb-10 text-sm text-[#7C7C8A]; }
+    .login-label { @apply mb-2 text-sm text-[#A8A8B3]; }
+    .login-input { @apply h-12 rounded-lg bg-[#202024] px-4 text-base text-[#E1E1E6] outline-2 outline-offset-2 outline-transparent focus-visible:outline-white; }
+    .login-button { @apply mt-3 h-12 cursor-pointer rounded-lg bg-[#E1E1E6] text-base text-[#121214] hover:bg-white disabled:cursor-default disabled:bg-[#29292E] disabled:text-[#7C7C8A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white; }
+    .login-error { @apply mt-3 text-sm leading-5 text-[#F75A68]; }
     .login-status { @apply text-[#A8A8B3]; }
 }

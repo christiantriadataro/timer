@@ -2,7 +2,7 @@ import {useEffect, useState} from "react";
 import {sessionTracker} from "../db/sessionTracker.ts";
 import type {SessionSummary, TagFilter} from "../db/stats.ts";
 import type {Bucket} from "./Cells.tsx";
-import {clock, formatDate, hourLabel} from "./format.ts";
+import {clock, formatDate, hourLabel, kindLabel, minutesLabel} from "./format.ts";
 
 const STATUS_LABEL: Record<string, string> = {finished: "Finished", stopped: "Stopped early", running: "Running", paused: "Paused"};
 
@@ -43,10 +43,10 @@ function CellSessions({bucket, tag, onClose}: { bucket: Bucket; tag: TagFilter; 
                             <span className="cell-session-time">
                                 {clock(s.started_at)}{s.ended_at !== null && `–${clock(s.ended_at)}`}
                             </span>
-                            <span className="cell-session-kind">{s.kind === "focus" ? "Focus" : "Break"}</span>
+                            <span className="cell-session-kind">{kindLabel(s)}</span>
                             <span className="cell-session-tag">{s.tag ?? "untagged"}</span>
                             <span className={`cell-session-status cell-session-status--${s.status}`}>{STATUS_LABEL[s.status] ?? s.status}</span>
-                            <span className="cell-session-minutes">{Math.round(s.focused_ms / 60000)} / {Math.round(s.planned_seconds / 60)} min</span>
+                            <span className="cell-session-minutes">{minutesLabel(s)}</span>
                             <span className="cell-session-pauses">
                                 {s.pause_count === 0 ? "no pauses" : `${s.pause_count} pause${s.pause_count === 1 ? "" : "s"} · ${Math.round(s.paused_ms / 60000)} min`}
                             </span>

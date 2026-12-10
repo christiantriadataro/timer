@@ -26,8 +26,11 @@ function Login() {
         <main className="login">
             <form className="login-form" onSubmit={submit}>
                 <h1 className="login-title">Focus timer</h1>
+                <p className="login-note">This timer is private.</p>
+                {/* Lets password managers file the passphrase under a stable account name. */}
+                <input type="text" name="username" autoComplete="username" value="timer" readOnly hidden/>
                 <label className="login-label" htmlFor="login-passphrase">Passphrase</label>
-                <input id="login-passphrase" type="password" autoComplete="current-password" autoFocus required
+                <input id="login-passphrase" type="password" name="password" autoComplete="current-password" autoFocus required
                        className="login-input" value={passphrase} onChange={(e) => setPassphrase(e.target.value)}/>
                 <button type="submit" className="login-button" disabled={busy || passphrase === ""}>
                     {busy ? "Checking…" : "Log in"}

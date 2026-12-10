@@ -14,7 +14,13 @@
     }
 
     .timer-container {
-        @apply flex flex-row items-center gap-10 lg:gap-30 xl:gap-20 xl:text-[760px] md:text-[400px] sm:text-[300px] text-[190px]
+        @apply relative flex flex-row items-center gap-10 lg:gap-30 xl:gap-20 xl:text-[760px] md:text-[400px] sm:text-[300px] text-[190px]
+    }
+
+    /* Out of flow, so the digits sit exactly where they do under an hour. It sits in the gap between
+       the two digit pairs, on their baseline ("01 h 23"), because the row is wider than a laptop screen. */
+    .hour-marker {
+        @apply absolute left-1/2 top-[calc(50%+2.7em)] -translate-x-1/2 text-[0.1em] leading-none text-[#7C7C8A];
     }
 
     .black-line {

@@ -36,6 +36,8 @@ export function createTracker(client: ApiClient, hooks: TrackerHooks) {
     return {
         run,
         serial,
+        // The open session's id once its start has returned (null before that), for event logging.
+        activeId: () => activeId,
         // Play while a session is open resumes it.
         play(kind: SessionKind, plannedSeconds: number | null, tag: string, mode: SessionMode = "timer") {
             const now = Date.now();
