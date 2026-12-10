@@ -1,5 +1,5 @@
 import {Dispatch, SetStateAction} from "react";
-import type {SessionKind} from "../db/sessions.ts";
+import type {SessionKind, SessionMode} from "../db/sessions.ts";
 
 export enum TIMER_TYPE_ENUM {
     PLAY = "PLAY",
@@ -15,6 +15,8 @@ export interface ITimerContext {
     setTimer: Dispatch<SetStateAction<TIMER_TYPE>>
     kind: SessionKind;
     setKind: Dispatch<SetStateAction<SessionKind>>
+    mode: SessionMode;
+    setMode: Dispatch<SetStateAction<SessionMode>>
     tag: string;
     setTag: Dispatch<SetStateAction<string>>
 }

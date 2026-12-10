@@ -1,7 +1,7 @@
 // Main-thread side of the session database: forwards timer events to the worker, one at a time
 // and in order, and exposes the last storage error so the UI can say stats aren't being saved.
 import type {AdminOps, DbOps, DbRequest} from "./worker.ts";
-import {type ActiveSession, localFields, type SessionKind} from "./sessions.ts";
+import {type ActiveSession, localFields, type SessionKind, type SessionMode} from "./sessions.ts";
 import type {Scale, TagFilter} from "./stats.ts";
 
 const worker = new Worker(new URL("./worker.ts", import.meta.url), {type: "module"});
@@ -60,10 +60,11 @@ function serial<T>(task: () => Promise<T>): Promise<T> {
 }
 
 export const sessionTracker = {
-    play(kind: SessionKind, plannedSeconds: number, tag: string) {
+    // plannedSeconds is null for the stopwatch (mode 'stopwatch').
+    play(kind: SessionKind, plannedSeconds: number | null, tag: string, mode: SessionMode = "timer") {
         const now = Date.now();
         return enqueue(async () => {
-            if (activeId === null) activeId = await call("start", {kind, plannedSeconds, tag, now});
+            if (activeId === null) activeId = await call("start", {kind, mode, plannedSeconds, tag, now});
             else await call("resume", activeId, now);
         });
     },

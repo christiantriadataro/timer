@@ -1,4 +1,6 @@
 import useTime from "./time/useTime.ts";
+import useTimer from "./timer/useTimer.ts";
+import {formatStopwatch} from "./stopwatch/display.ts";
 import {multiplierMinutes, multiplierSeconds} from "./time/time.helper.ts";
 import Header from "./header/Header.tsx";
 import Dashboard from "./dashboard/Dashboard.tsx";
@@ -13,17 +15,25 @@ function Num({value}: { value: number }) {
 
 function Timer() {
     const {time} = useTime()
+    const {mode} = useTimer()
+    // Stopwatch: "MM:SS", or "HH:MM h" past an hour; the timer keeps its MM:SS countdown.
+    const text = mode === "stopwatch" ? formatStopwatch(time * 1000) : null
+    const digits = text
+        ? [0, 1, 3, 4].map((i) => Number(text[i]))
+        : [Math.floor(multiplierMinutes(time) / 10), multiplierMinutes(time) % 10,
+            Math.floor(multiplierSeconds(time) / 10), multiplierSeconds(time) % 10]
     return (
         <>
           <div className="timer-container">
                     <div className="flex gap-5">
-                        <Num value={Math.floor(multiplierMinutes(time) / 10)}/>
-                        <Num value={multiplierMinutes(time) % 10}/>
+                        <Num value={digits[0]}/>
+                        <Num value={digits[1]}/>
                     </div>
                     <div className="flex gap-5">
-                        <Num value={Math.floor(multiplierSeconds(time) / 10)}/>
-                        <Num value={multiplierSeconds(time) % 10}/>
+                        <Num value={digits[2]}/>
+                        <Num value={digits[3]}/>
                     </div>
+                    {text?.endsWith(" h") && <span className="hour-marker" aria-label="hours and minutes">h</span>}
                 </div>
                 <div className="black-line"></div>
         </>

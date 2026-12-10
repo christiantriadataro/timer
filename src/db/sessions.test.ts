@@ -2,7 +2,7 @@ import {test, beforeEach} from "node:test";
 import assert from "node:assert/strict";
 import init from "@sqlite.org/sqlite-wasm";
 import {
-    type Db, endSession, localFields, migrate, normalizeTag, pauseSession, reconcile, resumeSession, startSession,
+    type Db, endSession, localFields, migrate, normalizeTag, pauseSession, reconcile, resumeSession, startSession, STOPWATCH_MAX_MS,
 } from "./sessions.ts";
 
 const sqlite3 = await init();
@@ -19,7 +19,7 @@ beforeEach(() => {
 
 test("migrate is idempotent and sets user_version", () => {
     migrate(db);
-    assert.equal(Number(db.selectValue("PRAGMA user_version")), 1);
+    assert.equal(Number(db.selectValue("PRAGMA user_version")), 2);
 });
 
 test("a full focus run finishes with focused time equal to planned", () => {
@@ -100,6 +100,16 @@ test("reconcile finishes a session that ran out while the app was closed, at its
     assert.equal(r.status, "finished");
     assert.equal(r.ended_at, T0 + 26 * MIN);
     assert.equal(r.focused_ms, 25 * MIN);
+});
+
+test("reconcile keeps a running stopwatch open, and stops it at the 99h59m ceiling", () => {
+    const id = startSession(db, {kind: "focus", mode: "stopwatch", plannedSeconds: null, now: T0});
+    assert.equal(reconcile(db, T0 + 50 * 60 * MIN)?.status, "running");
+    assert.equal(reconcile(db, T0 + 200 * 60 * MIN), null);
+    const r = get(id);
+    assert.equal(r.status, "stopped");
+    assert.equal(r.ended_at, T0 + STOPWATCH_MAX_MS);
+    assert.equal(r.focused_ms, STOPWATCH_MAX_MS);
 });
 
 test("tags are trimmed, capped and empty becomes null", () => {

@@ -18,6 +18,6 @@ export function toCsv<T extends object>(rows: T[], columns: (keyof T & string)[]
 
 // Column order of the export: the sessions table (spec § 5.2) plus readable ISO times.
 export const SESSION_CSV_COLUMNS = [
-    "id", "kind", "status", "tag", "planned_seconds", "focused_ms", "pause_count", "paused_ms",
+    "id", "kind", "mode", "status", "tag", "planned_seconds", "focused_ms", "pause_count", "paused_ms",
     "started_at", "ended_at", "started_iso", "ended_iso", "local_date", "local_hour", "local_weekday",
 ] as const;

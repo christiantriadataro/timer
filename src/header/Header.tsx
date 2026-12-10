@@ -5,6 +5,7 @@ import {useNavigate} from "react-router";
 import {sessionTracker} from "../db/sessionTracker.ts";
 import {type SessionKind, TAG_MAX_LENGTH} from "../db/sessions.ts";
 import {TIMER_TYPE_ENUM} from "../timer/time.types.ts";
+import {chooseStopwatch} from "../stopwatch/menu.ts";
 import PlayLogo from "../assets/icons/play.svg";
 import PauseLogo from "../assets/icons/pause.svg";
 import TimerIcon from "../assets/icons/timer.svg";
@@ -79,7 +80,7 @@ function ListItem({handler, label}: IListItem) {
 
 function Header() {
     const {time, setTime} = useTime();
-    const {timer, setTimer, kind, setKind, tag, setTag} = useTimer()
+    const {timer, setTimer, kind, setKind, mode, setMode, tag, setTag} = useTimer()
     const [isOpenTodoMenu, setIsOpenTodoMenu] = useState(false)
     const navigate = useNavigate()
     const storageError = useSyncExternalStore(sessionTracker.subscribe, sessionTracker.getError)
@@ -91,8 +92,19 @@ function Header() {
     // Picking a preset mid-session ends that session as stopped (spec Q2).
     const choosePreset = (seconds: number, presetKind: SessionKind) => () => {
         sessionTracker.stop()
+        setMode("timer")
         setKind(presetKind)
         setTime(seconds)
+        handleTodoMenu()
+        setTimer(TIMER_TYPE_ENUM.PAUSE)
+    }
+
+    const handleStopwatch = () => {
+        const next = chooseStopwatch({timer, mode})
+        if (next.stopActive) sessionTracker.stop()
+        setMode(next.mode)
+        setKind("focus")
+        setTime(next.time)
         handleTodoMenu()
         setTimer(TIMER_TYPE_ENUM.PAUSE)
     }
@@ -106,7 +118,8 @@ function Header() {
 
     const handlePlay = () => {
         if (timer === TIMER_TYPE_ENUM.PAUSE) {
-            sessionTracker.play(kind, time, tag)
+            if (mode === "stopwatch") sessionTracker.play("focus", null, tag, "stopwatch")
+            else sessionTracker.play(kind, time, tag)
             setTimer(TIMER_TYPE_ENUM.PLAY)
         } else if (timer === TIMER_TYPE_ENUM.PLAY) {
             sessionTracker.pause()
@@ -126,6 +139,10 @@ function Header() {
         {
             handler: choosePreset(SHORT_BREAK_TIME_SECONDS, "break"),
             label: "Break Time: 5 Minutes"
+        },
+        {
+            handler: handleStopwatch,
+            label: "Stopwatch"
         },
     ]
 

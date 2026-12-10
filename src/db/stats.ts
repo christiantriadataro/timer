@@ -1,7 +1,7 @@
 // Dashboard read model. SQL over the sessions table plus pure calendar helpers.
 // Dates are local 'YYYY-MM-DD' strings (the sessions.local_date convention); date math
 // runs in UTC so DST shifts never skip or repeat a day.
-import type {Db, SessionRow} from "./sessions.ts";
+import type {Db, SessionMode, SessionRow} from "./sessions.ts";
 
 export interface DayFocus {
     date: string;
@@ -14,6 +14,7 @@ export interface Outcomes {
     stopped: number;
     open: number;
     completionRate: number | null; // finished / (finished + stopped); null with no closed sessions
+    // finished/stopped count timers only: a stopwatch run is focus but has no completion (spec § 5.5)
     pausedSessions: number;
     pauseCount: number;
     pausedMinutes: number;
@@ -47,11 +48,12 @@ export interface DashboardData {
 export interface SessionSummary {
     id: number;
     kind: "focus" | "break";
+    mode: SessionMode;
     tag: string | null;
     status: string;
     started_at: number;
     ended_at: number | null;
-    planned_seconds: number;
+    planned_seconds: number | null;
     focused_ms: number;
     pause_count: number;
     paused_ms: number;
@@ -168,8 +170,8 @@ export function outcomes(db: Db, from: string, to: string, tag?: TagFilter): Out
     const [t, tb] = byTag(tag);
     const r = select<Record<string, number | null>>(db,
         `SELECT COUNT(*) AS started,
-                SUM(status = 'finished') AS finished,
-                SUM(status = 'stopped') AS stopped,
+                SUM(status = 'finished' AND mode = 'timer') AS finished,
+                SUM(status = 'stopped' AND mode = 'timer') AS stopped,
                 SUM(status IN ('running','paused')) AS open,
                 SUM(pause_count > 0) AS pausedSessions,
                 SUM(pause_count) AS pauseCount,
@@ -203,7 +205,7 @@ export function sessionsIn(db: Db, from: string, to: string, hour: number | null
     const [t, tb] = byTag(tag);
     const byHour = hour === null ? "" : " AND local_hour = ?";
     return select<SessionSummary>(db,
-        `SELECT id, kind, tag, status, started_at, ended_at, planned_seconds, focused_ms, pause_count, paused_ms
+        `SELECT id, kind, mode, tag, status, started_at, ended_at, planned_seconds, focused_ms, pause_count, paused_ms
          FROM sessions WHERE local_date BETWEEN ? AND ?${byHour}${t} ORDER BY started_at`,
         [from, to, ...(hour === null ? [] : [hour]), ...tb])
         .map((r) => ({...r}));
@@ -227,7 +229,7 @@ export interface Patterns {
     mostEffective: Slot & { rate: number } | null;
     peakHour: number | null;
     bestWeekday: number | null;
-    avgSessionMinutes: number | null;  // over finished + stopped focus sessions
+    avgSessionMinutes: number | null;  // over finished + stopped focus timers (no stopwatch runs)
     breakRatio: number | null;         // break minutes ÷ focus minutes
 }
 
@@ -249,8 +251,9 @@ export function patterns(db: Db, from: string, to: string, tag?: TagFilter): Pat
     const [t, tb] = byTag(tag);
     const slots = select<Slot>(db,
         `SELECT local_weekday AS weekday, local_hour AS hour, SUM(focused_ms) / 60000.0 AS minutes,
-                SUM(status IN ('finished','stopped')) AS closed, SUM(status = 'finished') AS finished,
-                AVG(pause_count) AS avgPauses
+                SUM(mode = 'timer' AND status IN ('finished','stopped')) AS closed,
+                SUM(mode = 'timer' AND status = 'finished') AS finished,
+                AVG(CASE WHEN mode = 'timer' THEN pause_count END) AS avgPauses
          FROM sessions WHERE kind = 'focus' AND local_date BETWEEN ? AND ?${t}
          GROUP BY local_weekday, local_hour`, [from, to, ...tb]);
     const usual = grid(0), effective = grid<number | null>(null), samples = grid(0);
@@ -272,7 +275,7 @@ export function patterns(db: Db, from: string, to: string, tag?: TagFilter): Pat
     const byWeekday = usual.map((row) => row.reduce((a, b) => a + b, 0));
     const weekday = argmax(byWeekday);
     const totals = select<Record<string, number | null>>(db,
-        `SELECT AVG(CASE WHEN kind = 'focus' AND status IN ('finished','stopped') THEN focused_ms END) / 60000.0 AS avg,
+        `SELECT AVG(CASE WHEN kind = 'focus' AND mode = 'timer' AND status IN ('finished','stopped') THEN focused_ms END) / 60000.0 AS avg,
                 SUM(CASE WHEN kind = 'break' THEN focused_ms ELSE 0 END) AS breakMs,
                 SUM(CASE WHEN kind = 'focus' THEN focused_ms ELSE 0 END) AS focusMs
          FROM sessions WHERE local_date BETWEEN ? AND ?${t}`, [from, to, ...tb])[0] ?? {};
