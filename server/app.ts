@@ -27,7 +27,8 @@ export function createApp(deps: AppDeps): Handler {
     async function login(request: Request): Promise<Response> {
         // Q4: a short passphrase or secret would make brute force or forgery cheap, so refuse to run.
         if (!configured) {
-            return json(503, {error: `login is disabled: TIMER_PASSPHRASE and TIMER_COOKIE_SECRET need at least ${MIN_SECRET_LENGTH} characters`});
+            console.warn(`login is disabled: TIMER_PASSPHRASE and TIMER_COOKIE_SECRET need at least ${MIN_SECRET_LENGTH} characters`);
+            return json(503, {error: "misconfigured"});
         }
         const body = await readJson(request);
         const given = typeof body.passphrase === "string" ? body.passphrase : "";
